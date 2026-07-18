@@ -1,3 +1,5 @@
-yfinance
+yfinance>=0.2.64
 pandas
 numpy
+requests
+requests-ratelimiter
