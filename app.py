@@ -2,6 +2,8 @@ import streamlit as st
 import yfinance as yf
 import pandas as pd
 import numpy as np
+import requests
+from requests_ratelimiter import LimiterSession
 
 # --- Page Config ---
 st.set_page_config(page_title="Tech Stock Analyzer", layout="wide")
@@ -13,7 +15,16 @@ ticker_input = st.text_input("Enter Ticker Symbol (e.g., NVDA, MSFT, AMD):", "NV
 class StockAnalyzer:
     def __init__(self, ticker_symbol: str):
         self.ticker_symbol = ticker_symbol
-        self.ticker = yf.Ticker(self.ticker_symbol)
+        
+        # Anti-Rate-Limit Session: Emulates clean intervals and browser-like structure
+        self.session = LimiterSession(per_second=2)
+        self.session.headers.update({
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+        })
+        
+        # Inject the specialized rate-limiting session into the Ticker object
+        self.ticker = yf.Ticker(self.ticker_symbol, session=self.session)
+        
         self.info = self.ticker.info
         self.financials = self.ticker.financials
         self.cashflow = self.ticker.cashflow
@@ -54,13 +65,12 @@ class StockAnalyzer:
 
 # --- Pipeline Execution Trigger ---
 if st.button("Run Evaluation"):
-    with st.spinner("Fetching market telemetry..."):
+    with st.spinner("Fetching market telemetry (bypassing blocks)..."):
         try:
             az = StockAnalyzer(ticker_input)
             
             col1, col2, col3 = st.columns(3)
             
-            # Column 1: Core Profile Basics
             with col1:
                 st.subheader("📋 Core Baseline Check")
                 basics = az.check_basics()
@@ -72,7 +82,6 @@ if st.button("Run Evaluation"):
                 st.write(f"**YoY Growth Trend:** {'✅ Growing' if inc['Growing'] else '❌ Stagnating/Declining'}")
                 st.write(f"Recent Growth Track: {inc['Rates']}")
 
-            # Column 2: Cash Flow Analytics
             with col2:
                 st.subheader("💸 Cash Quality Metrics")
                 cf = az.check_cash_flow_health()
@@ -80,7 +89,6 @@ if st.button("Run Evaluation"):
                 st.metric("CapEx Intensity (SaaS < 8% | Semi 15-25%)", f"{cf['CapEx Intensity']*100:.2f}%")
                 st.metric("Free Cash Flow Margin (Healthy > 15%)", f"{cf['FCF Margin']*100:.2f}%")
 
-            # Column 3: Capital Origin & Valuation
             with col3:
                 st.subheader("🏛️ Capital Deployment & Allocation")
                 cap = az.check_insider_vs_corporate()
@@ -92,11 +100,10 @@ if st.button("Run Evaluation"):
                 st.write(f"**PEG Ratio:** {az.info.get('pegRatio', 'N/A')}")
                 st.write(f"**Consensus Target Mean:** ${az.info.get('targetMeanPrice', 'N/A')}")
             
-            # News Feed Block
             st.write("---")
             st.subheader("📰 Recent Strategic Catalysts & Narrative Streams")
             for article in az.ticker.news[:3]:
                 st.markdown(f"- **[{article.get('title')}]({article.get('link')})** ({article.get('publisher')})")
                 
         except Exception as e:
-            st.error(f"Execution Failure: Verify the token input. Error Details: {e}")
+            st.error(f"Execution Failure: {e}")
